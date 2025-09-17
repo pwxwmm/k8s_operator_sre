@@ -1,0 +1,291 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selfhealing-operator
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: selfhealing-operator
+      app.kubernetes.io/instance: selfhealing-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: selfhealing-operator
+        app.kubernetes.io/instance: selfhealing-operator
+        app.kubernetes.io/version: "v1.0.0"
+        app.kubernetes.io/component: operator
+        app.kubernetes.io/part-of: selfhealing
+        app.kubernetes.io/managed-by: kustomize
+        # 作者信息
+        author: mmwei3
+        author.email: 1300042631@qq.com
+        created.date: "2025-08-22"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: selfhealing-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+      - name: manager
+        image: mmwei3/selfhealing-operator:v1.0.0
+        args:
+        - --leader-elect=true
+        - --metrics-bind-address=:8080
+        - --health-probe-bind-address=:8081
+        env:
+        - name: WATCH_NAMESPACE
+          value: ""
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: OPERATOR_NAME
+          value: "selfhealing-operator"
+        - name: LOG_LEVEL
+          value: "info"
+        - name: ENABLE_LEADER_ELECTION
+          value: "true"
+        ports:
+        - containerPort: 8080
+          name: metrics
+          protocol: TCP
+        - containerPort: 8081
+          name: health
+          protocol: TCP
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: config
+          mountPath: /etc/selfhealing
+          readOnly: true
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      - name: config
+        configMap:
+          name: selfhealing-config
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selfhealing-operator-metrics
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+spec:
+  ports:
+  - name: metrics
+    port: 8080
+    protocol: TCP
+    targetPort: 8080
+  - name: health
+    port: 8081
+    protocol: TCP
+    targetPort: 8081
+  selector:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+  type: ClusterIP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: selfhealing-config
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+data:
+  config.yaml: |
+    # Self-Healing Operator 配置文件
+    # 作者: mmwei3
+    # 邮箱: 1300042631@qq.com
+    # 创建日期: 2025-08-22
+    
+    # 全局配置
+    global:
+      # 默认检测间隔（秒）
+      defaultCheckInterval: 30
+      # 默认重试次数
+      defaultMaxRetries: 3
+      # 默认重试间隔（秒）
+      defaultRetryInterval: 30
+      # 是否启用详细日志
+      verboseLogging: true
+    
+    # 检测配置
+    detection:
+      # Pod 检测配置
+      pod:
+        # 支持的状态检测
+        supportedStatuses:
+          - "Pending"
+          - "Running"
+          - "NotReady"
+          - "Restarting"
+          - "Failed"
+          - "ImagePullFailed"
+        # 日志检测超时时间（秒）
+        logCheckTimeout: 60
+      
+      # 节点检测配置
+      node:
+        # 支持的状态检测
+        supportedStatuses:
+          - "Ready"
+          - "NotReady"
+          - "MemoryPressure"
+          - "DiskPressure"
+          - "PIDPressure"
+          - "Unschedulable"
+        # 日志检测超时时间（秒）
+        logCheckTimeout: 120
+    
+    # 修复配置
+    healing:
+      # 修复动作配置
+      actions:
+        # Pod 删除配置
+        deletePod:
+          # 删除后等待时间（秒）
+          waitAfterDelete: 60
+          # 是否强制删除
+          forceDelete: false
+        
+        # 服务重启配置
+        restartService:
+          # 默认服务列表
+          defaultServices:
+            - "kubelet"
+            - "docker"
+            - "containerd"
+          # 重启超时时间（秒）
+          restartTimeout: 120
+          # 重启后等待时间（秒）
+          waitAfterRestart: 30
+        
+        # 脚本执行配置
+        executeScript:
+          # 默认镜像
+          defaultImages:
+            shell: "alpine:latest"
+            python: "python:3.9-alpine"
+            ansible: "ansible/ansible-runner:latest"
+          # 执行超时时间（秒）
+          executionTimeout: 300
+          # 清理时间（秒）
+          cleanupTTL: 300
+    
+    # 安全配置
+    security:
+      # 是否需要人工确认的操作
+      requireApproval:
+        - "DrainNode"
+        - "ExecuteScript"
+      # 危险操作白名单
+      dangerousActions:
+        - "DrainNode"
+        - "ExecuteScript"
+      # 最大并发修复数
+      maxConcurrentHealings: 10
+    
+    # 监控配置
+    monitoring:
+      # Prometheus 配置
+      prometheus:
+        enabled: true
+        metricsPath: "/metrics"
+        port: 8080
+      
+      # 事件记录配置
+      events:
+        # 是否记录所有事件
+        recordAllEvents: true
+        # 事件保留时间（小时）
+        retentionHours: 24
+    
+    # 日志配置
+    logging:
+      # 日志级别
+      level: "info"
+      # 日志格式
+      format: "json"
+      # 是否启用结构化日志
+      structured: true

@@ -1,0 +1,350 @@
+# Prometheus 配置示例 - 用于抓取 Self-Healing Operator 指标
+# 作者: mmwei3
+# 邮箱: 1300042631@qq.com
+# 创建日期: 2025年08月22日
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/component: monitoring
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'kubernetes'
+        operator: 'selfhealing'
+        author: 'mmwei3'
+        version: 'v1.0.0'
+
+    rule_files:
+      - "/etc/prometheus/rules/*.yml"
+      - "/etc/prometheus/selfhealing-alerts.yml"
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+              - alertmanager:9093
+
+    scrape_configs:
+      # Self-Healing Operator 指标抓取
+      - job_name: 'selfhealing-operator'
+        static_configs:
+          - targets: ['selfhealing-operator-metrics.selfhealing-system.svc.cluster.local:8080']
+        metrics_path: '/metrics'
+        scrape_interval: 30s
+        scrape_timeout: 10s
+        honor_labels: true
+        scheme: http
+        # 标签重写
+        metric_relabel_configs:
+          # 只保留 selfhealing 相关的指标
+          - source_labels: [__name__]
+            regex: 'selfhealing_.*'
+            action: keep
+          # 添加自定义标签
+          - source_labels: [__name__]
+            target_label: operator
+            replacement: selfhealing
+          - source_labels: [__name__]
+            target_label: author
+            replacement: mmwei3
+          - source_labels: [__name__]
+            target_label: version
+            replacement: v1.0.0
+        # 标签重写
+        relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: selfhealing-operator-metrics.selfhealing-system.svc.cluster.local:8080
+          - target_label: job
+            replacement: selfhealing-operator
+          - target_label: namespace
+            replacement: selfhealing-system
+          - target_label: service
+            replacement: selfhealing-operator-metrics
+
+      # Kubernetes API Server 指标
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+
+      # Kubernetes 节点指标
+      - job_name: 'kubernetes-nodes'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics
+
+      # Kubernetes Pod 指标
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: kubernetes_pod_name
+
+      # cAdvisor 指标
+      - job_name: 'cadvisor'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+
+      # Node Exporter 指标
+      - job_name: 'node-exporter'
+        kubernetes_sd_configs:
+          - role: endpoints
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_endpoints_name]
+            regex: 'node-exporter'
+            action: keep
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            regex: 'metrics'
+            action: keep
+          - source_labels: [__meta_kubernetes_endpoint_address_target_name]
+            target_label: instance
+
+  # Self-Healing Operator 告警规则
+  selfhealing-alerts.yml: |
+    groups:
+    - name: selfhealing-operator-alerts
+      rules:
+      # 修复失败率告警
+      - alert: SelfHealingHighFailureRate
+        expr: |
+          (
+            rate(selfhealing_healings_failed_total[5m]) /
+            rate(selfhealing_healings_total[5m])
+          ) > 0.3
+        for: 2m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+          created_date: "2025-08-22"
+        annotations:
+          summary: "Self-Healing Operator 修复失败率过高"
+          description: "Self-Healing Operator 在过去5分钟内的修复失败率超过30%"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/high-failure-rate.md"
+      
+      # 无活跃策略告警
+      - alert: SelfHealingNoActivePolicies
+        expr: selfhealing_policies_active == 0
+        for: 5m
+        labels:
+          severity: critical
+          operator: selfhealing
+          author: mmwei3
+          created_date: "2025-08-22"
+        annotations:
+          summary: "Self-Healing Operator 没有活跃的修复策略"
+          description: "Self-Healing Operator 当前没有活跃的修复策略，集群可能失去自动修复能力"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/no-active-policies.md"
+      
+      # 修复操作过多告警
+      - alert: SelfHealingTooManyHealings
+        expr: rate(selfhealing_healings_total[1m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+          created_date: "2025-08-22"
+        annotations:
+          summary: "Self-Healing Operator 修复操作过于频繁"
+          description: "Self-Healing Operator 在过去1分钟内执行了超过10次修复操作，可能存在异常"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/too-many-healings.md"
+
+  # Grafana Dashboard 配置
+  grafana-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Self-Healing Operator Dashboard",
+        "tags": ["selfhealing", "operator", "kubernetes"],
+        "style": "dark",
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "修复策略状态",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "selfhealing_policies_total",
+                "legendFormat": "总策略数"
+              },
+              {
+                "expr": "selfhealing_policies_active",
+                "legendFormat": "活跃策略数"
+              },
+              {
+                "expr": "selfhealing_policies_inactive",
+                "legendFormat": "非活跃策略数"
+              }
+            ],
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": 2,
+            "title": "修复成功率",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "rate(selfhealing_healings_successful_total[5m]) / rate(selfhealing_healings_total[5m]) * 100",
+                "legendFormat": "修复成功率 %"
+              }
+            ],
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 0
+            }
+          },
+          {
+            "id": 3,
+            "title": "修复操作速率",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "rate(selfhealing_healings_total[1m])",
+                "legendFormat": "总修复操作/秒"
+              },
+              {
+                "expr": "rate(selfhealing_healings_successful_total[1m])",
+                "legendFormat": "成功修复操作/秒"
+              },
+              {
+                "expr": "rate(selfhealing_healings_failed_total[1m])",
+                "legendFormat": "失败修复操作/秒"
+              }
+            ],
+            "gridPos": {
+              "h": 8,
+              "w": 24,
+              "x": 0,
+              "y": 8
+            }
+          },
+          {
+            "id": 4,
+            "title": "监控资源数量",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "selfhealing_pods_monitored",
+                "legendFormat": "监控的 Pod 数量"
+              },
+              {
+                "expr": "selfhealing_nodes_monitored",
+                "legendFormat": "监控的节点数量"
+              }
+            ],
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 0,
+              "y": 16
+            }
+          },
+          {
+            "id": 5,
+            "title": "修复操作耗时分布",
+            "type": "heatmap",
+            "targets": [
+              {
+                "expr": "histogram_quantile(0.95, rate(selfhealing_healing_duration_seconds_bucket[5m]))",
+                "legendFormat": "95% 分位数"
+              },
+              {
+                "expr": "histogram_quantile(0.50, rate(selfhealing_healing_duration_seconds_bucket[5m]))",
+                "legendFormat": "50% 分位数"
+              }
+            ],
+            "gridPos": {
+              "h": 8,
+              "w": 12,
+              "x": 12,
+              "y": 16
+            }
+          }
+        ],
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "refresh": "30s",
+        "schemaVersion": 27,
+        "version": 1,
+        "author": "mmwei3",
+        "created_date": "2025-08-22"
+      }
+    }

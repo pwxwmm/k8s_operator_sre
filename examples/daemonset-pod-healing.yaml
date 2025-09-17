@@ -1,0 +1,180 @@
+apiVersion: selfhealing.mmwei3.io/v1alpha1
+kind: SelfHealingPolicy
+metadata:
+  name: daemonset-pod-healing
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: selfhealing-policy
+    app.kubernetes.io/component: pod-healing
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+spec:
+  # 作者信息
+  author:
+    name: "mmwei3"
+    emails:
+      - "1300042631@qq.com"
+      - "mmwei3@iflytek.com"
+    createdAt: "2025年08月22日"
+  
+  # 目标类型
+  targetType: "Pod"
+  
+  # 是否启用
+  enabled: true
+  
+  # 优先级
+  priority: 50
+  
+  # 目标选择器
+  targetSelector:
+    # 命名空间
+    namespaces:
+      - "kube-system"
+      - "monitoring"
+    
+    # 标签选择器 - 匹配 DaemonSet Pod
+    matchLabels:
+      app: "node-exporter"
+    
+    # 表达式选择器 - 匹配 DaemonSet 管理的 Pod
+    matchExpressions:
+      - key: "app"
+        operator: "In"
+        values: ["node-exporter", "npu-exporter", "cadvisor"]
+  
+  # 修复规则
+  rules:
+  # 规则1: Pod 状态异常
+  - name: "pod-not-running"
+    description: "检测 Pod 非运行状态，自动删除重建"
+    enabled: true
+    priority: 10
+    condition:
+      type: "PodStatus"
+      status: "NotRunning"
+      checkInterval: 30
+      failureThreshold: 1
+    action:
+      type: "DeletePod"
+      maxRetries: 3
+      retryInterval: 30
+      waitAfterAction: 60
+      requireApproval: false
+  
+  # 规则2: Pod 重启循环
+  - name: "pod-restart-loop"
+    description: "检测 Pod 重启循环，自动删除重建"
+    enabled: true
+    priority: 20
+    condition:
+      type: "PodStatus"
+      status: "Restarting"
+      checkInterval: 60
+      failureThreshold: 2
+    action:
+      type: "DeletePod"
+      maxRetries: 2
+      retryInterval: 60
+      waitAfterAction: 120
+      requireApproval: false
+  
+  # 规则3: 镜像拉取失败
+  - name: "image-pull-failed"
+    description: "检测镜像拉取失败，自动删除重建"
+    enabled: true
+    priority: 5
+    condition:
+      type: "PodStatus"
+      status: "ImagePullFailed"
+      checkInterval: 30
+      failureThreshold: 1
+    action:
+      type: "DeletePod"
+      maxRetries: 5
+      retryInterval: 60
+      waitAfterAction: 90
+      requireApproval: false
+  
+  # 规则4: 日志关键字检测
+  - name: "log-keyword-detection"
+    description: "检测日志中的错误关键字"
+    enabled: false  # 默认关闭，需要日志权限
+    priority: 30
+    condition:
+      type: "LogKeyword"
+      logKeywords:
+        - "connection refused"
+        - "timeout"
+        - "failed to start"
+        - "crashed"
+      checkInterval: 120
+      failureThreshold: 3
+    action:
+      type: "DeletePod"
+      maxRetries: 2
+      retryInterval: 120
+      waitAfterAction: 60
+      requireApproval: false
+---
+apiVersion: selfhealing.mmwei3.io/v1alpha1
+kind: SelfHealingPolicy
+metadata:
+  name: deployment-pod-healing
+  namespace: default
+  labels:
+    app.kubernetes.io/name: selfhealing-policy
+    app.kubernetes.io/component: pod-healing
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+spec:
+  # 作者信息
+  author:
+    name: "mmwei3"
+    emails:
+      - "1300042631@qq.com"
+      - "mmwei3@iflytek.com"
+    createdAt: "2025年08月22日"
+  
+  # 目标类型
+  targetType: "Pod"
+  
+  # 是否启用
+  enabled: true
+  
+  # 优先级
+  priority: 100
+  
+  # 目标选择器
+  targetSelector:
+    # 命名空间
+    namespaces:
+      - "default"
+      - "production"
+    
+    # 标签选择器
+    matchLabels:
+      app.kubernetes.io/managed-by: "Helm"
+  
+  # 修复规则
+  rules:
+  # 规则1: 应用 Pod 异常
+  - name: "app-pod-failed"
+    description: "检测应用 Pod 失败状态"
+    enabled: true
+    priority: 10
+    condition:
+      type: "PodStatus"
+      status: "Failed"
+      checkInterval: 60
+      failureThreshold: 1
+    action:
+      type: "DeletePod"
+      maxRetries: 3
+      retryInterval: 60
+      waitAfterAction: 120
+      requireApproval: false

@@ -1,0 +1,368 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: selfhealingpolicies.selfhealing.mmwei3.io
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.13.0
+spec:
+  group: selfhealing.mmwei3.io
+  names:
+    kind: SelfHealingPolicy
+    listKind: SelfHealingPolicyList
+    plural: selfhealingpolicies
+    shortNames:
+    - shp
+    singular: selfhealingpolicy
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: SelfHealingPolicy is the Schema for the selfhealingpolicies API
+        properties:
+          apiVersion:
+            description: 'APIVersion defines the versioned schema of this representation
+              of an object. Servers should convert recognized schemas to the latest
+              internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources'
+            type: string
+          kind:
+            description: 'Kind is a string value representing the REST resource this
+              object represents. Servers may infer this from the endpoint the client
+              submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: SelfHealingPolicySpec defines the desired state of SelfHealingPolicy
+            properties:
+              author:
+                description: 作者信息
+                properties:
+                  createdAt:
+                    description: 创建日期
+                    type: string
+                  emails:
+                    description: 邮箱列表
+                    items:
+                      type: string
+                    type: array
+                  name:
+                    description: 作者姓名
+                    default: mmwei3
+                    type: string
+                type: object
+              enabled:
+                description: 是否启用此策略
+                default: true
+                type: boolean
+              priority:
+                description: 策略优先级，数字越小优先级越高
+                default: 100
+                format: int32
+                type: integer
+              rules:
+                description: 修复规则列表
+                items:
+                  description: SelfHealingRule 修复规则
+                  properties:
+                    action:
+                      description: 修复动作
+                      properties:
+                        maxRetries:
+                          description: 最大重试次数
+                          default: 3
+                          format: int32
+                          type: integer
+                        requireApproval:
+                          description: 是否需要人工确认
+                          default: false
+                          type: boolean
+                        retryInterval:
+                          description: 重试间隔（秒）
+                          default: 30
+                          format: int32
+                          type: integer
+                        script:
+                          description: 脚本内容（用于 ExecuteScript）
+                          type: string
+                        scriptType:
+                          description: 脚本类型
+                          enum:
+                          - shell
+                          - python
+                          - ansible
+                          type: string
+                        serviceName:
+                          description: 服务名称（用于 RestartService）
+                          type: string
+                        type:
+                          description: 动作类型
+                          enum:
+                          - DeletePod
+                          - RestartService
+                          - DrainNode
+                          - ExecuteScript
+                          - ScaleUp
+                          - ScaleDown
+                          type: string
+                        waitAfterAction:
+                          description: 修复后等待时间（秒）
+                          default: 60
+                          format: int32
+                          type: integer
+                      required:
+                      - type
+                      type: object
+                    condition:
+                      description: 检测条件
+                      properties:
+                        checkInterval:
+                          description: 检测间隔时间（秒）
+                          default: 30
+                          format: int32
+                          type: integer
+                        customCondition:
+                          description: 自定义条件（用于 Custom）
+                          properties:
+                            script:
+                              description: 脚本路径或内容
+                              type: string
+                            timeout:
+                              description: 超时时间（秒）
+                              default: 60
+                              format: int32
+                              type: integer
+                            type:
+                              description: 脚本类型
+                              enum:
+                              - shell
+                              - python
+                              - go
+                              type: string
+                          required:
+                          - script
+                          - type
+                          type: object
+                        failureThreshold:
+                          description: 连续失败次数才触发修复
+                          default: 1
+                          format: int32
+                          type: integer
+                        logKeywords:
+                          description: 日志关键字（用于 LogKeyword）
+                          items:
+                            type: string
+                          type: array
+                        metricThreshold:
+                          description: 指标阈值（用于 MetricThreshold）
+                          properties:
+                            metric:
+                              description: 指标名称
+                              type: string
+                            operator:
+                              description: 比较操作符
+                              enum:
+                              - gt
+                              - lt
+                              - eq
+                              - gte
+                              - lte
+                              type: string
+                            source:
+                              description: 指标来源
+                              enum:
+                              - Prometheus
+                              - Custom
+                              type: string
+                            threshold:
+                              description: 阈值
+                              format: double
+                              type: number
+                          required:
+                          - metric
+                          - operator
+                          - source
+                          - threshold
+                          type: object
+                        status:
+                          description: 状态条件（用于 PodStatus 和 NodeStatus）
+                          type: string
+                        type:
+                          description: 条件类型
+                          enum:
+                          - PodStatus
+                          - NodeStatus
+                          - LogKeyword
+                          - MetricThreshold
+                          - Custom
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    description:
+                      description: 规则描述
+                      type: string
+                    enabled:
+                      description: 是否启用此规则
+                      default: true
+                      type: boolean
+                    name:
+                      description: 规则名称
+                      type: string
+                    priority:
+                      description: 规则优先级
+                      default: 100
+                      format: int32
+                      type: integer
+                  required:
+                  - action
+                  - condition
+                  - name
+                  type: object
+                type: array
+              targetSelector:
+                description: 目标选择器
+                properties:
+                  matchExpressions:
+                    description: 表达式选择器
+                    items:
+                      description: A label selector requirement is a selector that
+                        contains values, a key, and an operator that relates the key
+                        and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to. +patchMergeKey=key +patchStrategy=merge
+                          type: string
+                        operator:
+                          description: operator represents a key's relationship to
+                            a set of values. Valid operators are In, NotIn, Exists and
+                            DoesNotExist.
+                          type: string
+                        values:
+                          description: values is an array of string values. If the
+                            operator is In or NotIn, the values array must be non-empty.
+                            If the operator is Exists or DoesNotExist, the values array
+                            must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: 标签选择器
+                    type: object
+                  namespaces:
+                    description: 命名空间
+                    items:
+                      type: string
+                    type: array
+                  nodeSelector:
+                    additionalProperties:
+                      type: string
+                    description: 节点选择器
+                    type: object
+                type: object
+              targetType:
+                description: 目标类型：Pod 或 Node
+                enum:
+                - Pod
+                - Node
+                type: string
+            required:
+            - rules
+            - targetType
+            type: object
+          status:
+            description: SelfHealingPolicyStatus defines the observed state of SelfHealingPolicy
+            properties:
+              activeHealings:
+                description: 当前活跃的修复操作
+                items:
+                  description: ActiveHealing 当前活跃的修复操作
+                  properties:
+                    actionType:
+                      type: string
+                    id:
+                      type: string
+                    retryCount:
+                      format: int32
+                      type: integer
+                    ruleName:
+                      type: string
+                    startTime:
+                      description: 'Time is a wrapper around time.Time which supports
+                        correct marshaling to YAML and JSON.  Wrappers are provided
+                        for many of the factory methods that the time package offers.'
+                      format: date-time
+                      type: string
+                    status:
+                      description: 状态
+                      enum:
+                      - Running
+                      - Success
+                      - Failed
+                      - PendingApproval
+                      type: string
+                    target:
+                      type: string
+                  required:
+                  - actionType
+                  - id
+                  - retryCount
+                  - ruleName
+                  - startTime
+                  - status
+                  - target
+                  type: object
+                type: array
+              errorMessage:
+                description: 错误信息
+                type: string
+              healingStats:
+                description: 修复统计
+                properties:
+                  failedHealings:
+                    description: 失败修复次数
+                    format: int32
+                    type: integer
+                  lastHealingTime:
+                    description: 'Time is a wrapper around time.Time which supports
+                      correct marshaling to YAML and JSON.  Wrappers are provided for
+                      many of the factory methods that the time package offers.'
+                    format: date-time
+                    type: string
+                  successfulHealings:
+                    description: 成功修复次数
+                    format: int32
+                    type: integer
+                  totalHealings:
+                    description: 总修复次数
+                    format: int32
+                    type: integer
+                type: object
+              lastUpdated:
+                description: 'Time is a wrapper around time.Time which supports correct
+                  marshaling to YAML and JSON.  Wrappers are provided for many of the
+                  factory methods that the time package offers.'
+                format: date-time
+                type: string
+              status:
+                description: 策略状态
+                enum:
+                - Active
+                - Inactive
+                - Error
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

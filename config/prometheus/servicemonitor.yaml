@@ -1,0 +1,170 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: selfhealing-operator
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+    # Prometheus 抓取标签
+    prometheus.io/scrape: "true"
+    prometheus.io/path: "/metrics"
+    prometheus.io/port: "8080"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: selfhealing-operator
+      app.kubernetes.io/instance: selfhealing-operator
+  endpoints:
+  - port: metrics
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s
+    honorLabels: true
+    # 标签重写
+    metricRelabelings:
+    - sourceLabels: [__name__]
+      regex: 'selfhealing_.*'
+      action: keep
+    # 添加自定义标签
+    - sourceLabels: [__name__]
+      targetLabel: operator
+      replacement: selfhealing
+    - sourceLabels: [__name__]
+      targetLabel: author
+      replacement: mmwei3
+    - sourceLabels: [__name__]
+      targetLabel: version
+      replacement: v1.0.0
+  # 命名空间选择器
+  namespaceSelector:
+    matchNames:
+    - selfhealing-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-alert-rules
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: monitoring
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+data:
+  selfhealing-alerts.yml: |
+    groups:
+    - name: selfhealing-operator
+      rules:
+      # 修复失败率告警
+      - alert: SelfHealingHighFailureRate
+        expr: |
+          (
+            rate(selfhealing_healings_failed_total[5m]) /
+            rate(selfhealing_healings_total[5m])
+          ) > 0.3
+        for: 2m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 修复失败率过高"
+          description: "Self-Healing Operator 在过去5分钟内的修复失败率超过30%"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/high-failure-rate.md"
+      
+      # 检测失败率告警
+      - alert: SelfHealingHighDetectionFailureRate
+        expr: |
+          (
+            rate(selfhealing_detections_failed_total[5m]) /
+            rate(selfhealing_detections_total[5m])
+          ) > 0.1
+        for: 1m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 检测失败率过高"
+          description: "Self-Healing Operator 在过去5分钟内的检测失败率超过10%"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/high-detection-failure-rate.md"
+      
+      # 无活跃策略告警
+      - alert: SelfHealingNoActivePolicies
+        expr: selfhealing_policies_active == 0
+        for: 5m
+        labels:
+          severity: critical
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 没有活跃的修复策略"
+          description: "Self-Healing Operator 当前没有活跃的修复策略，集群可能失去自动修复能力"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/no-active-policies.md"
+      
+      # 修复操作过多告警
+      - alert: SelfHealingTooManyHealings
+        expr: rate(selfhealing_healings_total[1m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 修复操作过于频繁"
+          description: "Self-Healing Operator 在过去1分钟内执行了超过10次修复操作，可能存在异常"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/too-many-healings.md"
+      
+      # 修复耗时过长告警
+      - alert: SelfHealingSlowHealings
+        expr: histogram_quantile(0.95, rate(selfhealing_healing_duration_seconds_bucket[5m])) > 300
+        for: 3m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 修复操作耗时过长"
+          description: "Self-Healing Operator 95%的修复操作耗时超过5分钟"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/slow-healings.md"
+      
+      # 控制器错误告警
+      - alert: SelfHealingControllerErrors
+        expr: rate(selfhealing_errors_total[5m]) > 0.1
+        for: 1m
+        labels:
+          severity: critical
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 控制器错误"
+          description: "Self-Healing Operator 控制器在过去5分钟内发生了错误"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/controller-errors.md"
+      
+      # 监控资源数量异常告警
+      - alert: SelfHealingNoMonitoredResources
+        expr: (selfhealing_pods_monitored + selfhealing_nodes_monitored) == 0
+        for: 10m
+        labels:
+          severity: warning
+          operator: selfhealing
+          author: mmwei3
+        annotations:
+          summary: "Self-Healing Operator 没有监控任何资源"
+          description: "Self-Healing Operator 当前没有监控任何 Pod 或节点"
+          runbook_url: "https://github.com/pwxwmm/k8s_operator_sre/docs/runbooks/no-monitored-resources.md"

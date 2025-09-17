@@ -1,0 +1,291 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: selfhealing-operator
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: selfhealing-operator
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+rules:
+# SelfHealingPolicy CRD 权限
+- apiGroups:
+  - selfhealing.mmwei3.io
+  resources:
+  - selfhealingpolicies
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - selfhealing.mmwei3.io
+  resources:
+  - selfhealingpolicies/status
+  verbs:
+  - get
+  - update
+  - patch
+- apiGroups:
+  - selfhealing.mmwei3.io
+  resources:
+  - selfhealingpolicies/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - selfhealing.mmwei3.io
+  resources:
+  - selfhealingevents
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+
+# Pod 相关权限
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - pods/log
+  verbs:
+  - get
+  - list
+
+# Node 相关权限
+- apiGroups:
+  - ""
+  resources:
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+
+# DaemonSet 和 Deployment 权限
+- apiGroups:
+  - apps
+  resources:
+  - daemonsets
+  - deployments
+  - replicasets
+  verbs:
+  - get
+  - list
+  - watch
+
+# Job 权限（用于执行修复脚本）
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+
+# 事件权限
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+
+# 服务权限
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: selfhealing-operator
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: selfhealing-operator
+subjects:
+- kind: ServiceAccount
+  name: selfhealing-operator
+  namespace: selfhealing-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: selfhealing-operator
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+rules:
+# ConfigMap 权限（用于存储配置）
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+
+# Secret 权限（用于存储敏感信息）
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+
+# Service 权限
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+
+# Pod 权限（在 operator 命名空间中）
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+
+# Job 权限（在 operator 命名空间中）
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: selfhealing-operator
+  namespace: selfhealing-system
+  labels:
+    app.kubernetes.io/name: selfhealing-operator
+    app.kubernetes.io/instance: selfhealing-operator
+    app.kubernetes.io/version: "v1.0.0"
+    app.kubernetes.io/component: operator
+    app.kubernetes.io/part-of: selfhealing
+    app.kubernetes.io/managed-by: kustomize
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: selfhealing-operator
+subjects:
+- kind: ServiceAccount
+  name: selfhealing-operator
+  namespace: selfhealing-system

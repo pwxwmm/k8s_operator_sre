@@ -1,0 +1,239 @@
+apiVersion: selfhealing.mmwei3.io/v1alpha1
+kind: SelfHealingPolicy
+metadata:
+  name: node-notready-healing
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: selfhealing-policy
+    app.kubernetes.io/component: node-healing
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+spec:
+  # 作者信息
+  author:
+    name: "mmwei3"
+    emails:
+      - "1300042631@qq.com"
+      - "mmwei3@iflytek.com"
+    createdAt: "2025年08月22日"
+  
+  # 目标类型
+  targetType: "Node"
+  
+  # 是否启用
+  enabled: true
+  
+  # 优先级
+  priority: 10
+  
+  # 目标选择器
+  targetSelector:
+    # 节点选择器 - 只处理 worker 节点
+    nodeSelector:
+      node-role.kubernetes.io/worker: ""
+  
+  # 修复规则
+  rules:
+  # 规则1: 节点 NotReady
+  - name: "node-notready"
+    description: "检测节点 NotReady 状态，自动重启 kubelet"
+    enabled: true
+    priority: 10
+    condition:
+      type: "NodeStatus"
+      status: "NotReady"
+      checkInterval: 60
+      failureThreshold: 2
+    action:
+      type: "RestartService"
+      serviceName: "kubelet"
+      maxRetries: 3
+      retryInterval: 120
+      waitAfterAction: 180
+      requireApproval: false
+  
+  # 规则2: 节点内存压力
+  - name: "node-memory-pressure"
+    description: "检测节点内存压力，重启相关服务"
+    enabled: true
+    priority: 20
+    condition:
+      type: "NodeStatus"
+      status: "MemoryPressure"
+      checkInterval: 120
+      failureThreshold: 3
+    action:
+      type: "RestartService"
+      serviceName: "kubelet"
+      maxRetries: 2
+      retryInterval: 180
+      waitAfterAction: 300
+      requireApproval: false
+  
+  # 规则3: 磁盘压力
+  - name: "node-disk-pressure"
+    description: "检测节点磁盘压力，清理和重启服务"
+    enabled: true
+    priority: 15
+    condition:
+      type: "NodeStatus"
+      status: "DiskPressure"
+      checkInterval: 300
+      failureThreshold: 2
+    action:
+      type: "ExecuteScript"
+      script: |
+        #!/bin/bash
+        echo "Cleaning up disk space on node"
+        # 清理容器日志
+        find /var/log/containers -name "*.log" -mtime +1 -delete
+        # 清理 Docker 系统
+        docker system prune -f
+        # 清理 kubelet 日志
+        journalctl --vacuum-time=1d
+        echo "Disk cleanup completed"
+      scriptType: "shell"
+      maxRetries: 1
+      retryInterval: 600
+      waitAfterAction: 120
+      requireApproval: true  # 磁盘清理需要人工确认
+  
+  # 规则4: 日志关键字检测 - kubelet 异常
+  - name: "kubelet-error-logs"
+    description: "检测 kubelet 错误日志，自动重启服务"
+    enabled: false  # 默认关闭，需要日志访问权限
+    priority: 25
+    condition:
+      type: "LogKeyword"
+      logKeywords:
+        - "kubelet: error"
+        - "failed to get container"
+        - "connection refused"
+        - "timeout"
+      checkInterval: 180
+      failureThreshold: 5
+    action:
+      type: "RestartService"
+      serviceName: "kubelet"
+      maxRetries: 2
+      retryInterval: 300
+      waitAfterAction: 180
+      requireApproval: false
+---
+apiVersion: selfhealing.mmwei3.io/v1alpha1
+kind: SelfHealingPolicy
+metadata:
+  name: worker-node-healing
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: selfhealing-policy
+    app.kubernetes.io/component: node-healing
+    # 作者信息
+    author: mmwei3
+    author.email: 1300042631@qq.com
+    created.date: "2025-08-22"
+spec:
+  # 作者信息
+  author:
+    name: "mmwei3"
+    emails:
+      - "1300042631@qq.com"
+      - "mmwei3@iflytek.com"
+    createdAt: "2025年08月22日"
+  
+  # 目标类型
+  targetType: "Node"
+  
+  # 是否启用
+  enabled: true
+  
+  # 优先级
+  priority: 50
+  
+  # 目标选择器
+  targetSelector:
+    # 节点选择器 - 处理所有 worker 节点
+    nodeSelector:
+      node-role.kubernetes.io/worker: ""
+  
+  # 修复规则
+  rules:
+  # 规则1: 容器运行时异常
+  - name: "container-runtime-error"
+    description: "检测容器运行时异常，重启 containerd/docker"
+    enabled: true
+    priority: 20
+    condition:
+      type: "LogKeyword"
+      logKeywords:
+        - "containerd: error"
+        - "docker: error"
+        - "runtime error"
+      checkInterval: 240
+      failureThreshold: 3
+    action:
+      type: "ExecuteScript"
+      script: |
+        #!/bin/bash
+        echo "Restarting container runtime services"
+        
+        # 检测容器运行时类型
+        if systemctl is-active --quiet containerd; then
+          echo "Restarting containerd"
+          systemctl restart containerd
+          sleep 10
+        fi
+        
+        if systemctl is-active --quiet docker; then
+          echo "Restarting docker"
+          systemctl restart docker
+          sleep 10
+        fi
+        
+        # 重启 kubelet
+        echo "Restarting kubelet"
+        systemctl restart kubelet
+        
+        echo "Container runtime restart completed"
+      scriptType: "shell"
+      maxRetries: 2
+      retryInterval: 300
+      waitAfterAction: 180
+      requireApproval: false
+  
+  # 规则2: 网络异常处理
+  - name: "network-issues"
+    description: "检测网络异常，重启网络服务"
+    enabled: true
+    priority: 30
+    condition:
+      type: "LogKeyword"
+      logKeywords:
+        - "network unreachable"
+        - "connection timeout"
+        - "network interface error"
+      checkInterval: 300
+      failureThreshold: 4
+    action:
+      type: "ExecuteScript"
+      script: |
+        #!/bin/bash
+        echo "Fixing network issues"
+        
+        # 重启网络服务
+        systemctl restart networking
+        
+        # 清理网络配置
+        ip route flush cache
+        
+        # 重启 kubelet
+        systemctl restart kubelet
+        
+        echo "Network fix completed"
+      scriptType: "shell"
+      maxRetries: 1
+      retryInterval: 600
+      waitAfterAction: 300
+      requireApproval: true  # 网络操作需要人工确认
